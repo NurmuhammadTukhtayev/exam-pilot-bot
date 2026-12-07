@@ -12,10 +12,27 @@ class FakeChat:
     def __init__(self):
         self.sent = []  # (text, markup)
         self.type = "private"
+        self.id = 42  # a private chat's id is the user's id
 
     async def send_message(self, text, reply_markup=None, parse_mode=None):
         self.sent.append((text, reply_markup))
         return SimpleNamespace(text=text)
+
+
+class FakeTelegramBot:
+    """What the private-chat handlers need from context.bot: group membership, username, file sending."""
+
+    username = "examtestbot"
+
+    def __init__(self):
+        self.members: dict[int, set[int]] = {}   # chat_id -> user ids (for shared group tests)
+        self.documents = []                      # (chat_id, filename, bytes, caption)
+
+    async def get_chat_member(self, chat_id, user_id):
+        return SimpleNamespace(status="member" if user_id in self.members.get(chat_id, set()) else "left")
+
+    async def send_document(self, chat_id, document, caption=None, parse_mode=None, **_):
+        self.documents.append((chat_id, document.filename, document.input_file_content, caption))
 
 
 class FakeQuery:
@@ -44,8 +61,9 @@ class Harness:
             application=SimpleNamespace(bot_data={
                 "sessionmaker": sessionmaker,
                 "settings": Settings(bot_token="x", database_url="", exam_question_count=25),
-            }),
+            }, bot=FakeTelegramBot()),
         )
+        self.context.bot = self.context.application.bot
 
     def _update(self, query=None, text=None, contact=None):
         message = None

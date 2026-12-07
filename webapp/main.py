@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot import services as svc
+from bot import usertests as ut
 from bot.config import Settings, get_settings
 from bot.db import create_engine, create_sessionmaker, init_db
 from bot.i18n import LANGUAGES, all_texts, normalize_language
@@ -124,7 +125,12 @@ async def summary_out(db: AsyncSession, summary: svc.SessionSummary) -> dict:
 
 # ---------------------------------------------------------------- app factory
 
-def create_app(settings: Settings | None = None, sessionmaker: async_sessionmaker | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, sessionmaker: async_sessionmaker | None = None,
+    is_member: ut.IsMember | None = None,
+) -> FastAPI:
+    """`is_member(chat_id, user_id)`: Telegram group membership (for tests shared with groups).
+    Defaults to asking Telegram through the bot token, with a short cache (bot.access)."""
     settings = settings or get_settings()
 
     @asynccontextmanager
@@ -134,16 +140,29 @@ def create_app(settings: Settings | None = None, sessionmaker: async_sessionmake
             engine = create_engine(settings.database_url)
             await init_db(engine)
             app.state.sessionmaker = create_sessionmaker(engine)
+        checker = None
+        if is_member is None:
+            from telegram import Bot
+
+            from bot.access import MembershipChecker
+
+            # Connects to Telegram only when a group membership is first checked, so the Mini App
+            # starts even if Telegram is briefly unreachable.
+            checker = app.state.is_member = MembershipChecker(Bot(settings.bot_token), initialize=True)
         if settings.webapp_dev_user_id:
             log.warning("WEBAPP_DEV_USER_ID is set: unauthenticated requests act as user %s. "
                         "Never enable this in production!", settings.webapp_dev_user_id)
         yield
+        if checker is not None:
+            await checker.close()
         if engine is not None:
             await engine.dispose()
 
     app = FastAPI(title="Test Bot Mini App", lifespan=lifespan, docs_url=None, redoc_url=None)
     if sessionmaker is not None:
         app.state.sessionmaker = sessionmaker
+    if is_member is not None:
+        app.state.is_member = is_member
 
     # ---- dependencies
 
@@ -243,19 +262,24 @@ def create_app(settings: Settings | None = None, sessionmaker: async_sessionmake
 
     # ---- quiz
 
+    async def usable_or_404(db: AsyncSession, request: Request, theme_id: int, user: User):
+        theme = await ut.usable_test(db, theme_id, user.id, request.app.state.is_member)
+        if theme is None:
+            raise HTTPException(404, "theme_not_found")  # missing, deleted, or not available to this user
+        return theme
+
     @app.get("/api/themes")
-    async def themes(db: Db, _: ActiveUser):
+    async def themes(request: Request, db: Db, user: ActiveUser):
+        """Global tests, the user's own, and tests shared with their groups ("kind": global/mine/group)."""
         return [
-            {"id": t.id, "name": t.name, "question_count": t.question_count,
+            {"id": t.id, "name": t.name, "question_count": t.question_count, "kind": t.kind,
              "exam_count": min(settings.exam_question_count, t.question_count)}
-            for t in await svc.list_themes(db)
+            for t in await ut.accessible_tests(db, user.id, request.app.state.is_member)
         ]
 
     @app.post("/api/quiz")
-    async def start_quiz(body: StartQuizIn, db: Db, user: ActiveUser):
-        theme = await svc.get_theme(db, body.theme_id)
-        if theme is None:
-            raise HTTPException(404, "theme_not_found")
+    async def start_quiz(body: StartQuizIn, request: Request, db: Db, user: ActiveUser):
+        theme = await usable_or_404(db, request, body.theme_id, user)
         count = settings.exam_question_count if body.mode == svc.EXAM else body.count
         if count is None or count < 1:
             raise HTTPException(400, "invalid_count")
@@ -311,10 +335,8 @@ def create_app(settings: Settings | None = None, sessionmaker: async_sessionmake
         ]
 
     @app.get("/api/leaderboard/{theme_id}")
-    async def leaderboard(theme_id: int, db: Db, user: ActiveUser):
-        theme = await svc.get_theme(db, theme_id)
-        if theme is None:
-            raise HTTPException(404, "theme_not_found")
+    async def leaderboard(theme_id: int, request: Request, db: Db, user: ActiveUser):
+        theme = await usable_or_404(db, request, theme_id, user)
         top, mine = await svc.leaderboard(db, theme_id, user.id)
 
         def entry(e: svc.LeaderboardEntry) -> dict:

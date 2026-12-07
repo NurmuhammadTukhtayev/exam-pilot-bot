@@ -297,6 +297,7 @@ The first run stops early and creates `C:\inetpub\exam-pilot-bot\.env` from the 
 ```ini
 BOT_TOKEN=<production bot token>
 DATABASE_URL=postgresql+asyncpg://exampilot:choose-a-strong-password@localhost:5432/exampilot
+ADMIN_IDS=<your Telegram user id; send /myid to the bot>
 EXAM_QUESTION_COUNT=25
 WEBAPP_URL=
 INIT_DATA_MAX_AGE=86400

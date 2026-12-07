@@ -23,6 +23,7 @@ from telegram.ext import Application, CallbackQueryHandler, ChatMemberHandler, C
 
 from bot import battle as bt
 from bot import services as svc
+from bot import usertests as ut
 from bot.i18n import LANGUAGES, normalize_language, t
 from bot.models import GroupChat, User, utcnow
 
@@ -222,7 +223,7 @@ async def show_theme_picker(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     async with _db(context) as db:
         user = await db.get(User, tg_user.id)
         active = await bt.active_battle(db, chat.id)
-        themes = await svc.list_themes(db)
+        themes = await ut.tests_for_chat(db, chat.id)
     name = esc(user.display_name if user else tg_user.first_name)
     if user is None or not user.is_registered:
         await chat.send_message(t(lang, "battle_need_register", name=name),
@@ -231,7 +232,9 @@ async def show_theme_picker(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     if active:
         await chat.send_message(t(lang, "battle_already_active"))
         return
-    rows = [[Btn(f"📚 {th.name}", callback_data=f"bt:theme:{th.id}:{tg_user.id}")] for th in themes]
+    icon = {ut.KIND_GLOBAL: "📚", ut.KIND_GROUP: "📗"}
+    rows = [[Btn(f"{icon.get(th.kind, '📚')} {th.name}", callback_data=f"bt:theme:{th.id}:{tg_user.id}")]
+            for th in themes]
     await chat.send_message(t(lang, "battle_choose_theme", name=name), reply_markup=InlineKeyboardMarkup(rows),
                             parse_mode="HTML")
 
@@ -244,6 +247,9 @@ async def on_theme_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE, th
         return
     lang = await _group_lang(context, chat.id)
     async with _db(context) as db:
+        if not await ut.allowed_in_chat(db, theme_id, chat.id):
+            await query.answer(t(ulang, "err_test_gone"))
+            return
         user = await db.get(User, tg_user.id)
         try:
             battle = await bt.create_battle(db, chat.id, theme_id, user, now=utcnow())
@@ -598,6 +604,88 @@ async def cmd_battle_stop(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await cancel_battle(update, context, None)
 
 
+async def _share_in_chat(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: int) -> str:
+    """Share the user's own test with this group; returns the text to show."""
+    chat, tg_user = update.effective_chat, update.effective_user
+    lang = await _ensure_group(context, chat)
+    async with _db(context) as db:
+        theme = await ut.get_active_theme(db, theme_id)
+        if theme is None:
+            return t(lang, "err_test_gone")
+        if theme.owner_id != tg_user.id:
+            return t(lang, "toast_only_owner")
+        created = await ut.share(db, theme, chat.id, tg_user.id)
+    return t(lang, "grp_shared" if created else "grp_already_shared", test=esc(theme.name))
+
+
+async def cmd_addtest(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat, tg_user = update.effective_chat, update.effective_user
+    lang = await _ensure_group(context, chat)
+    async with _db(context) as db:
+        user = await db.get(User, tg_user.id)
+        tests = await ut.owned_tests(db, tg_user.id) if user and user.is_registered else []
+    name = esc(user.display_name if user else tg_user.first_name)
+    if user is None or not user.is_registered:
+        await chat.send_message(t(lang, "battle_need_register", name=name),
+                                reply_markup=_register_markup(context, lang), parse_mode="HTML")
+        return
+    if not tests:
+        await chat.send_message(t(lang, "grp_addtest_none", name=name), parse_mode="HTML")
+        return
+    rows = [[Btn(f"📘 {th.name} ({th.question_count})", callback_data=f"sh:add:{th.id}:{tg_user.id}")]
+            for th in tests]
+    await chat.send_message(t(lang, "grp_addtest_choose", name=name), reply_markup=InlineKeyboardMarkup(rows),
+                            parse_mode="HTML")
+
+
+async def cmd_removetest(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat = update.effective_chat
+    lang = await _ensure_group(context, chat)
+    async with _db(context) as db:
+        tests = await ut.shared_with_chat(db, chat.id)
+    if not tests:
+        await chat.send_message(t(lang, "grp_removetest_none"))
+        return
+    rows = [[Btn(f"❌ {th.name}", callback_data=f"sh:rm:{th.id}")] for th in tests]
+    await chat.send_message(t(lang, "grp_removetest_choose"), reply_markup=InlineKeyboardMarkup(rows))
+
+
+async def on_share_callback(update: Update, context: ContextTypes.DEFAULT_TYPE, parts: list[str]) -> None:
+    query, chat, tg_user = update.callback_query, update.effective_chat, update.effective_user
+    ulang = await _user_lang(context, tg_user)
+    lang = await _group_lang(context, chat.id)
+    action, theme_id = parts[1], int(parts[2])
+    if action == "add":
+        if tg_user.id != int(parts[3]):
+            await query.answer(t(ulang, "toast_only_starter"))
+            return
+        await query.answer()
+        await _edit(context, chat.id, query.message.message_id, await _share_in_chat(update, context, theme_id))
+        return
+    # remove: the test's owner or a group admin
+    async with _db(context) as db:
+        theme = await ut.get_active_theme(db, theme_id)
+    if theme is None:
+        await query.answer(t(ulang, "err_test_gone"))
+        return
+    if theme.owner_id != tg_user.id and not await _is_admin(context, chat.id, tg_user.id):
+        await query.answer(t(ulang, "toast_not_owner_or_admin"))
+        return
+    async with _db(context) as db:
+        await ut.unshare(db, theme_id, chat.id)
+    await query.answer()
+    await _edit(context, chat.id, query.message.message_id, t(lang, "grp_unshared", test=esc(theme.name)))
+
+
+async def cmd_group_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/start in a group: from the 'Share to a group' button (share_<id>) or just help."""
+    if context.args and context.args[0].startswith("share_") and context.args[0][6:].isdigit():
+        text = await _share_in_chat(update, context, int(context.args[0][6:]))
+        await update.effective_chat.send_message(text, parse_mode="HTML")
+        return
+    await cmd_group_help(update, context)
+
+
 async def cmd_group_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     lang = await _ensure_group(context, update.effective_chat)
     markup = InlineKeyboardMarkup([[Btn(t(lang, "btn_battle_new"), callback_data="bt:new")]])
@@ -656,6 +744,8 @@ async def on_group_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await on_answer(update, context, int(parts[1]), int(parts[2]), int(parts[3]))
     elif kind == "gl":
         await on_group_language(update, context, action)
+    elif kind == "sh":
+        await on_share_callback(update, context, parts)
     elif action == "new":
         await query.answer()
         await show_theme_picker(update, context)
@@ -677,5 +767,8 @@ def register(app: Application) -> None:
     app.add_handler(CommandHandler("battle", cmd_battle, filters=groups))
     app.add_handler(CommandHandler("battle_stop", cmd_battle_stop, filters=groups))
     app.add_handler(CommandHandler("language", cmd_group_language, filters=groups))
-    app.add_handler(CommandHandler(["help", "start"], cmd_group_help, filters=groups))
-    app.add_handler(CallbackQueryHandler(on_group_callback, pattern=r"^(bt|ba|gl):"))
+    app.add_handler(CommandHandler("addtest", cmd_addtest, filters=groups))
+    app.add_handler(CommandHandler("removetest", cmd_removetest, filters=groups))
+    app.add_handler(CommandHandler("start", cmd_group_start, filters=groups))
+    app.add_handler(CommandHandler("help", cmd_group_help, filters=groups))
+    app.add_handler(CallbackQueryHandler(on_group_callback, pattern=r"^(bt|ba|gl|sh):"))

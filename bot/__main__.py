@@ -15,7 +15,7 @@ from telegram import (
 from telegram.error import BadRequest
 from telegram.ext import AIORateLimiter, Application
 
-from bot import group_handlers, handlers
+from bot import group_handlers, handlers, mytests
 from bot.config import get_settings
 from bot.db import create_engine, create_sessionmaker, init_db
 from bot.i18n import COMMAND_DESCRIPTIONS, DEFAULT_LANGUAGE, GROUP_COMMAND_DESCRIPTIONS, LANGUAGES
@@ -78,6 +78,7 @@ def main() -> None:
         .build()
     )
     group_handlers.register(app)  # first: group buttons must not reach the private-chat router
+    mytests.register(app)         # then user-test buttons/uploads, before the private catch-all
     handlers.register(app)
     app.run_polling(allowed_updates=["message", "callback_query", "my_chat_member"])
 

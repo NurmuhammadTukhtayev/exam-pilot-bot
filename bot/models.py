@@ -26,17 +26,25 @@ class Base(DeclarativeBase):
 
 
 class Theme(Base):
-    """A subject / test bank, e.g. one imported .docx file."""
+    """A test (question bank): global (owner_id is None, made by admins or the docs folder) or a user's own."""
 
     __tablename__ = "themes"
+    # Names are unique per owner. For global tests (owner_id NULL) the app enforces uniqueness,
+    # because SQL treats NULLs as distinct in unique constraints.
+    __table_args__ = (UniqueConstraint("owner_id", "name", name="uq_theme_owner_name"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(255), unique=True)
+    name: Mapped[str] = mapped_column(String(255))
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     source_file: Mapped[str | None] = mapped_column(String(512))
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)  # False = deleted (history kept)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     questions: Mapped[list["Question"]] = relationship(back_populates="theme")
+
+    @property
+    def is_global(self) -> bool:
+        return self.owner_id is None
 
 
 class Question(Base):
@@ -234,3 +242,19 @@ class BattleAnswer(Base):
     points: Mapped[int] = mapped_column(Integer)
     answer_ms: Mapped[int] = mapped_column(Integer)
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ThemeShare(Base):
+    """A personal test shared with a Telegram group: its members may use it there and privately."""
+
+    __tablename__ = "theme_shares"
+    __table_args__ = (UniqueConstraint("theme_id", "chat_id", name="uq_theme_share"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    theme_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"), index=True)
+    chat_id: Mapped[int] = mapped_column(ForeignKey("group_chats.id", ondelete="CASCADE"), index=True)
+    shared_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    theme: Mapped[Theme] = relationship()
+    chat: Mapped["GroupChat"] = relationship()

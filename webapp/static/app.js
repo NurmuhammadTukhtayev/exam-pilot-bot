@@ -14,6 +14,8 @@ let ME = null;
 let backHandler = null;
 
 const PRACTICE_PRESETS = [10, 20, 30, 50];
+// 📚 global test, 📘 your own, 📗 shared with a group you're in (same icons as the bot)
+const TEST_ICONS = { global: "📚", mine: "📘", group: "📗" };
 const MEDALS = { 1: "🥇", 2: "🥈", 3: "🥉" };
 
 // ------------------------------------------------------------------ helpers
@@ -335,7 +337,7 @@ async function viewHome() {
     h("h2", { text: tPlain(themes.length ? "choose_theme" : "no_themes") }),
     h("div", { class: "list" }, themes.map((theme) =>
       h("button", { class: "tile", onclick: () => viewTheme(theme) },
-        h("span", { text: "📚 " + theme.name }),
+        h("span", { text: `${TEST_ICONS[theme.kind] || "📚"} ${theme.name}` }),
         h("span", { class: "meta", text: String(theme.question_count) })))),
     h("h2", {}),
     h("div", { class: "row" },

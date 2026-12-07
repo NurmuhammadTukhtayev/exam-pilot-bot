@@ -23,6 +23,8 @@ class ThemeInfo:
     id: int
     name: str
     question_count: int
+    owner_id: int | None = None
+    kind: str = "global"  # "global" | "mine" | "group" (see bot/usertests.py)
 
 
 @dataclass
@@ -143,22 +145,29 @@ async def set_logged_in(db: AsyncSession, user: User, logged_in: bool) -> User:
     return user
 
 
-async def list_themes(db: AsyncSession) -> list[ThemeInfo]:
-    rows = await db.execute(
-        select(Theme.id, Theme.name, func.count(Question.id))
+def _theme_info_query():
+    return (
+        select(Theme.id, Theme.name, Theme.owner_id, func.count(Question.id))
         .join(Question, (Question.theme_id == Theme.id) & Question.is_active)
         .where(Theme.is_active)
-        .group_by(Theme.id, Theme.name)
+        .group_by(Theme.id, Theme.name, Theme.owner_id)
         .order_by(Theme.name)
     )
-    return [ThemeInfo(id=r[0], name=r[1], question_count=r[2]) for r in rows]
+
+
+async def list_themes(db: AsyncSession) -> list[ThemeInfo]:
+    """Global tests only. For what a given user may use, see usertests.accessible_tests."""
+    rows = await db.execute(_theme_info_query().where(Theme.owner_id.is_(None)))
+    return [ThemeInfo(id=r[0], name=r[1], question_count=r[3], owner_id=r[2]) for r in rows]
 
 
 async def get_theme(db: AsyncSession, theme_id: int) -> ThemeInfo | None:
-    for theme in await list_themes(db):
-        if theme.id == theme_id:
-            return theme
-    return None
+    """Any active test by id (no access check)."""
+    row = (await db.execute(_theme_info_query().where(Theme.id == theme_id))).first()
+    if row is None:
+        return None
+    return ThemeInfo(id=row[0], name=row[1], question_count=row[3], owner_id=row[2],
+                     kind="global" if row[2] is None else "personal")
 
 
 async def theme_question_ids(db: AsyncSession, theme_id: int) -> list[int]:

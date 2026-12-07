@@ -22,6 +22,8 @@ from telegram.ext import (
 )
 
 from bot import services as svc
+from bot import usertests as ut
+from bot.access import checker_for
 from bot.i18n import LANGUAGES, normalize_language, t
 from bot.models import QuizSession, SessionQuestion, User
 
@@ -101,6 +103,24 @@ def _chunks(blocks: list[str]) -> list[str]:
     return out
 
 
+TEST_ICONS = {ut.KIND_GLOBAL: "📚", ut.KIND_MINE: "📘", ut.KIND_GROUP: "📗"}
+
+
+def test_label(info) -> str:
+    return f"{TEST_ICONS.get(info.kind, '📚')} {info.name} ({info.question_count})"
+
+
+async def usable(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: int):
+    """The test if this user may use it (global, theirs, or shared with a group they're in), else None."""
+    async with _db(context) as db:
+        return await ut.usable_test(db, theme_id, update.effective_user.id, checker_for(context.application))
+
+
+async def accessible(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async with _db(context) as db:
+        return await ut.accessible_tests(db, update.effective_user.id, checker_for(context.application))
+
+
 def _webapp_url(context: ContextTypes.DEFAULT_TYPE) -> str | None:
     url = _settings(context).webapp_url
     return url if url.startswith("https://") else None
@@ -170,16 +190,19 @@ def gated(handler):
 
 async def show_main_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, edit: bool = False) -> None:
     lang = await _lang(update, context)
-    context.user_data.pop("awaiting", None)
+    for key in ("awaiting", "replace_target"):
+        context.user_data.pop(key, None)
+    themes = await accessible(update, context)
     async with _db(context) as db:
-        themes = await svc.list_themes(db)
         active = await svc.get_active_session(db, update.effective_user.id)
         user = await db.get(User, update.effective_user.id)
 
     rows = []
     if active:
         rows.append([Btn(t(lang, "continue", i=active.current_index + 1, n=active.total), callback_data="resume")])
-    rows += [[Btn(f"📚 {th.name} ({th.question_count})", callback_data=f"theme:{th.id}")] for th in themes]
+    rows += [[Btn(test_label(th), callback_data=f"theme:{th.id}")] for th in themes]
+    rows.append([Btn(t(lang, "btn_add_test"), callback_data="ut:add"),
+                 Btn(t(lang, "btn_template"), callback_data="ut:tpl")])
     rows.append([Btn(t(lang, "btn_top"), callback_data="top"), Btn(t(lang, "btn_results"), callback_data="results")])
     rows.append([Btn(t(lang, "btn_profile"), callback_data="profile"),
                  Btn(t(lang, "btn_language"), callback_data="language")])
@@ -307,6 +330,9 @@ async def start_and_send(
     start: int | None = None,
 ) -> None:
     context.user_data.pop("awaiting", None)
+    if await usable(update, context, theme_id) is None:
+        await show_main_menu(update, context, edit=edit)
+        return
     async with _db(context) as db:
         session = await svc.start_quiz(db, update.effective_user.id, theme_id, mode, count, start=start)
     if session is None:
@@ -317,9 +343,8 @@ async def start_and_send(
 
 async def show_top_themes(update: Update, context: ContextTypes.DEFAULT_TYPE, edit: bool) -> None:
     lang = await _lang(update, context)
-    async with _db(context) as db:
-        themes = await svc.list_themes(db)
-    rows = [[Btn(f"🏆 {th.name}", callback_data=f"top:{th.id}")] for th in themes]
+    themes = await accessible(update, context)
+    rows = [[Btn(f"🏆 {test_label(th)}", callback_data=f"top:{th.id}")] for th in themes]
     rows.append([Btn(t(lang, "menu"), callback_data="menu")])
     await _show(update, t(lang, "top_choose_theme") if themes else t(lang, "no_themes"),
                 InlineKeyboardMarkup(rows), edit)
@@ -327,11 +352,11 @@ async def show_top_themes(update: Update, context: ContextTypes.DEFAULT_TYPE, ed
 
 async def show_leaderboard(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: int) -> None:
     lang = await _lang(update, context)
+    theme = await usable(update, context, theme_id)
+    if theme is None:
+        await show_top_themes(update, context, edit=True)
+        return
     async with _db(context) as db:
-        theme = await svc.get_theme(db, theme_id)
-        if theme is None:
-            await show_top_themes(update, context, edit=True)
-            return
         top, mine = await svc.leaderboard(db, theme_id, update.effective_user.id)
 
     lines = [t(lang, "top_title", theme=esc(theme.name)), ""]
@@ -562,24 +587,45 @@ async def on_language_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
 
 async def on_theme(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: int, lang: str) -> None:
-    async with _db(context) as db:
-        theme = await svc.get_theme(db, theme_id)
+    """A test's screen: practice / exam / top results for everyone; management for its owner (or admins)."""
+    theme = await usable(update, context, theme_id)
     if theme is None:
-        await show_main_menu(update, context, edit=True)
+        await _show(update, t(lang, "err_test_gone"), InlineKeyboardMarkup(
+            [[Btn(t(lang, "menu"), callback_data="menu")]]), edit=True)
         return
+    uid = update.effective_user.id
+    is_admin = _settings(context).is_admin(uid)
+    manager = theme.owner_id == uid or (theme.owner_id is None and is_admin)
     exam_n = min(_exam_count(context), theme.question_count)
-    markup = InlineKeyboardMarkup([
-        [Btn(t(lang, "mode_practice"), callback_data=f"mode:{theme.id}:{svc.PRACTICE}")],
-        [Btn(t(lang, "mode_exam", n=exam_n), callback_data=f"mode:{theme.id}:{svc.EXAM}")],
-        [Btn(t(lang, "back"), callback_data="menu")],
-    ])
-    text = t(lang, "choose_mode", theme=esc(theme.name), n=theme.question_count)
-    await _show(update, text, markup, edit=True)
+
+    lines = [t(lang, "choose_mode", theme=esc(theme.name), n=theme.question_count),
+             "", t(lang, f"kind_{theme.kind}")]
+    rows = [
+        [Btn(t(lang, "mode_practice"), callback_data=f"mode:{theme.id}:{svc.PRACTICE}"),
+         Btn(t(lang, "mode_exam", n=exam_n), callback_data=f"mode:{theme.id}:{svc.EXAM}")],
+        [Btn(t(lang, "btn_top"), callback_data=f"top:{theme.id}")],
+    ]
+    if manager:
+        rows.append([Btn(t(lang, "btn_rename"), callback_data=f"ut:ren:{theme.id}"),
+                     Btn(t(lang, "btn_replace"), callback_data=f"ut:rep:{theme.id}")])
+        if theme.owner_id is not None:
+            async with _db(context) as db:
+                groups = await ut.shares_of(db, theme.id)
+            if groups:
+                lines.append(t(lang, "shared_with", groups=", ".join(esc(g.title or str(g.id)) for g in groups)))
+            share_url = f"https://t.me/{context.bot.username}?startgroup=share_{theme.id}"
+            rows.append([Btn(t(lang, "btn_share_group"), url=share_url),
+                         Btn(t(lang, "btn_shares"), callback_data=f"ut:shr:{theme.id}")])
+        if is_admin:
+            scope = ("btn_make_personal", "pers") if theme.owner_id is None else ("btn_make_global", "glob")
+            rows.append([Btn(t(lang, scope[0]), callback_data=f"ut:{scope[1]}:{theme.id}")])
+        rows.append([Btn(t(lang, "btn_delete"), callback_data=f"ut:del:{theme.id}")])
+    rows.append([Btn(t(lang, "back"), callback_data="menu")])
+    await _show(update, "\n".join(lines), InlineKeyboardMarkup(rows), edit=True)
 
 
 async def on_mode(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: int, mode: str, lang: str) -> None:
-    async with _db(context) as db:
-        theme = await svc.get_theme(db, theme_id)
+    theme = await usable(update, context, theme_id)
     if theme is None:
         await show_main_menu(update, context, edit=True)
         return
@@ -597,8 +643,7 @@ async def on_mode(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: 
 
 
 async def show_random_count(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: int, lang: str) -> None:
-    async with _db(context) as db:
-        theme = await svc.get_theme(db, theme_id)
+    theme = await usable(update, context, theme_id)
     if theme is None:
         await show_main_menu(update, context, edit=True)
         return
@@ -612,8 +657,7 @@ async def show_random_count(update: Update, context: ContextTypes.DEFAULT_TYPE, 
 
 
 async def show_start_picker(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: int, lang: str) -> None:
-    async with _db(context) as db:
-        theme = await svc.get_theme(db, theme_id)
+    theme = await usable(update, context, theme_id)
     if theme is None:
         await show_main_menu(update, context, edit=True)
         return
@@ -627,8 +671,7 @@ async def show_start_picker(update: Update, context: ContextTypes.DEFAULT_TYPE, 
 
 async def show_count_from(update: Update, context: ContextTypes.DEFAULT_TYPE, theme_id: int, start: int, lang: str,
                           edit: bool = True) -> None:
-    async with _db(context) as db:
-        theme = await svc.get_theme(db, theme_id)
+    theme = await usable(update, context, theme_id)
     if theme is None or not 1 <= start <= theme.question_count:
         await show_main_menu(update, context, edit=edit)
         return
@@ -725,8 +768,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await cmd_help(update, context)
         return
     kind, theme_id = awaiting[0], awaiting[1]
-    async with _db(context) as db:
-        theme = await svc.get_theme(db, theme_id)
+    theme = await usable(update, context, theme_id)
     if theme is None:
         context.user_data.pop("awaiting", None)
         await show_main_menu(update, context)

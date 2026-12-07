@@ -9,6 +9,9 @@ one database and one account per user. Users register once, pick a theme (subjec
 - **Exam**: 25 random questions with shuffled options. No per-question feedback; at the end they
   see the score and a review of every mistake.
 - **Top results**: per theme, each registered user's best exam (score, then speed), top 10 + your rank.
+- **Your own tests**: anyone registered can upload a test (Word table or TXT with `?` / `+` / `-` lines,
+  templates via `/template`) and share it with Telegram groups; admins upload **global** tests for
+  everyone. See [USER_TESTS.md](USER_TESTS.md).
 - **Group battles**: add the bot to a group and run live quiz battles: 25 questions × 30 s, speed
   points, live reveal + top 3, final ranking and private reviews. See [BATTLE_MODE.md](BATTLE_MODE.md).
 
@@ -100,8 +103,10 @@ set TEST_DATABASE_URL=postgresql+asyncpg://testbot:testbot@localhost:5432/testbo
 Private chat: `/start` main menu · `/stop` stop current test · `/results` my results · `/top` top results ·
 `/profile` profile · `/language` change language · `/logout` log out · `/help`
 
-Groups: `/battle` start a battle · `/battle_stop` cancel it (starter or admin) · `/language` group
-language (admins) · `/help`
+Groups: `/battle` start a battle · `/battle_stop` cancel it (starter or admin) · `/addtest` share your
+test with the group · `/removetest` remove one (owner or admin) · `/language` group language (admins) · `/help`
+
+Private chat also: `/template` test templates · `/myid` your Telegram id (for `ADMIN_IDS`)
 
 ## Layout
 
@@ -114,6 +119,11 @@ bot/
   services.py   quiz, registration and leaderboard logic, shared by the bot and the Mini App
   handlers.py   Telegram handlers for private chats (menus, quiz, registration)
   battle.py     group battle rules (lobby, scoring, reveal, standings), no Telegram code
+  testfile.py   reads uploaded/imported test files (.docx table, .txt ?/+/-), with coded errors
+  usertests.py  global/personal tests: save, replace, rename, delete, group shares, access rules
+  mytests.py    Telegram handlers for uploading and managing your own tests
+  access.py     Telegram group-membership checks (cached) for tests shared with groups
+  templates.py  downloadable .docx/.txt templates
   group_handlers.py  Telegram handlers for group battles (lobby, timers, results)
   i18n.py       uz / ru / en interface texts (also served to the Mini App)
 webapp/

@@ -137,11 +137,14 @@ TEXTS: dict[str, dict[str, str]] = {
     },
     "help": {
         "uz": "/start — bosh menyu\n/stop — joriy testni to'xtatish\n/results — natijalarim\n/top — top natijalar\n"
-              "/profile — profil\n/language — tilni o'zgartirish\n/logout — tizimdan chiqish",
+              "/template — test shabloni (o'z testingizni qo'shish uchun)\n/profile — profil\n"
+              "/language — tilni o'zgartirish\n/logout — tizimdan chiqish",
         "ru": "/start — главное меню\n/stop — остановить текущий тест\n/results — мои результаты\n"
-              "/top — лучшие результаты\n/profile — профиль\n/language — сменить язык\n/logout — выйти",
+              "/top — лучшие результаты\n/template — шаблон теста (чтобы добавить свой)\n/profile — профиль\n"
+              "/language — сменить язык\n/logout — выйти",
         "en": "/start — main menu\n/stop — stop the current test\n/results — my results\n/top — top results\n"
-              "/profile — profile\n/language — change language\n/logout — log out",
+              "/template — test template (to add your own test)\n/profile — profile\n"
+              "/language — change language\n/logout — log out",
     },
 }
 
@@ -305,14 +308,17 @@ TEXTS.update({
     },
     "grp_help": {
         "uz": "⚔️ <b>Bellashuv</b>\n/battle — bellashuv boshlash\n/battle_stop — bekor qilish (boshlovchi yoki admin)\n"
-              "/language — guruh tili (adminlar)\n\n{n} ta savol, har biriga {s} soniya. To'g'ri javob 500–1000 ball "
-              "beradi: qanchalik tez bo'lsa, shuncha ko'p.",
+              "/addtest — o'z testingizni guruhga ulashish\n/removetest — testni guruhdan olib tashlash "
+              "(muallif yoki admin)\n/language — guruh tili (adminlar)\n\n{n} ta savol, har biriga {s} soniya. "
+              "To'g'ri javob 500–1000 ball beradi: qanchalik tez bo'lsa, shuncha ko'p.",
         "ru": "⚔️ <b>Батл</b>\n/battle — начать батл\n/battle_stop — отменить (организатор или админ)\n"
-              "/language — язык группы (админы)\n\n{n} вопросов, по {s} секунд. Верный ответ даёт 500–1000 очков: "
-              "чем быстрее, тем больше.",
+              "/addtest — поделиться своим тестом с группой\n/removetest — убрать тест из группы "
+              "(автор или админ)\n/language — язык группы (админы)\n\n{n} вопросов, по {s} секунд. "
+              "Верный ответ даёт 500–1000 очков: чем быстрее, тем больше.",
         "en": "⚔️ <b>Battle</b>\n/battle — start a battle\n/battle_stop — cancel it (starter or admin)\n"
-              "/language — group language (admins)\n\n{n} questions, {s} seconds each. A correct answer gives "
-              "500–1000 points: the faster, the more.",
+              "/addtest — share one of your tests with this group\n/removetest — remove a test from this group "
+              "(owner or admin)\n/language — group language (admins)\n\n{n} questions, {s} seconds each. "
+              "A correct answer gives 500–1000 points: the faster, the more.",
     },
     "btn_battle_new": {"uz": "⚔️ Bellashuv boshlash", "ru": "⚔️ Начать батл", "en": "⚔️ Start battle"},
     "btn_register": {"uz": "📝 Ro'yxatdan o'tish", "ru": "📝 Регистрация", "en": "📝 Register"},
@@ -470,11 +476,253 @@ TEXTS.update({
     },
 })
 
+# ---- user tests: upload, manage, share (see bot/mytests.py)
+TEXTS.update({
+    "btn_add_test": {"uz": "➕ Test qo'shish", "ru": "➕ Добавить тест", "en": "➕ Add a test"},
+    "btn_template": {"uz": "📄 Shablon", "ru": "📄 Шаблон", "en": "📄 Template"},
+    "add_test_prompt": {
+        "uz": "📥 Test faylini shu yerga yuboring: <b>Word (.docx)</b> yoki <b>matn (.txt)</b>, 2 MB gacha, "
+              "{min}–{max} ta savol.\n\nFormatni ko'rish uchun «📄 Shablon» tugmasini bosing.",
+        "ru": "📥 Отправьте сюда файл теста: <b>Word (.docx)</b> или <b>текст (.txt)</b>, до 2 МБ, "
+              "{min}–{max} вопросов.\n\nЧтобы увидеть формат, нажмите «📄 Шаблон».",
+        "en": "📥 Send the test file here: <b>Word (.docx)</b> or <b>text (.txt)</b>, up to 2 MB, "
+              "{min}–{max} questions.\n\nTap «📄 Template» to see the format.",
+    },
+    "template_docx_caption": {
+        "uz": "📄 <b>Word shabloni.</b> Jadvalning har bir qatori - bitta savol: 1-ustun savol, 2-ustun "
+              "<b>to'g'ri</b> javob, keyingilari noto'g'ri javoblar (jami 2–6 ta javob). Sarlavha qatori qo'shmang.",
+        "ru": "📄 <b>Шаблон Word.</b> Каждая строка таблицы - один вопрос: столбец 1 вопрос, столбец 2 "
+              "<b>правильный</b> ответ, дальше неправильные (всего 2–6 ответов). Строку заголовков не добавляйте.",
+        "en": "📄 <b>Word template.</b> Each table row is one question: column 1 the question, column 2 the "
+              "<b>correct</b> answer, then wrong answers (2–6 answers in total). Don't add a header row.",
+    },
+    "template_txt_caption": {
+        "uz": "📄 <b>Matn shabloni (.txt).</b> <code>?</code> bilan savol, <code>+</code> bilan to'g'ri javob "
+              "(bitta), <code>-</code> bilan noto'g'ri javoblar boshlanadi. Savollar orasida bo'sh qator. "
+              "Faylni UTF-8 kodlashda saqlang.",
+        "ru": "📄 <b>Текстовый шаблон (.txt).</b> <code>?</code> - вопрос, <code>+</code> - правильный ответ "
+              "(один), <code>-</code> - неправильные ответы. Между вопросами пустая строка. "
+              "Сохраняйте файл в кодировке UTF-8.",
+        "en": "📄 <b>Text template (.txt).</b> <code>?</code> starts a question, <code>+</code> the correct "
+              "answer (exactly one), <code>-</code> each wrong answer. A blank line between questions. "
+              "Save the file as UTF-8.",
+    },
+    "upload_checking": {"uz": "⏳ Fayl tekshirilmoqda…", "ru": "⏳ Проверяю файл…", "en": "⏳ Checking the file…"},
+    "upload_errors": {
+        "uz": "❌ Faylda xatolar bor, hech narsa saqlanmadi. Tuzatib, qayta yuboring:",
+        "ru": "❌ В файле есть ошибки, ничего не сохранено. Исправьте и отправьте снова:",
+        "en": "❌ The file has errors, nothing was saved. Fix them and send it again:",
+    },
+    "upload_more_errors": {"uz": "…va yana {n} ta xato.", "ru": "…и ещё {n} ошиб.", "en": "…and {n} more."},
+    "ask_test_name": {
+        "uz": "✅ <b>{n} ta savol</b> topildi.\n\nTest nomi: <b>{name}</b>?\nTugmani bosing yoki boshqa nom "
+              "yozib yuboring.",
+        "ru": "✅ Найдено <b>{n} вопросов</b>.\n\nНазвание теста: <b>{name}</b>?\nНажмите кнопку или "
+              "отправьте другое название.",
+        "en": "✅ Found <b>{n} questions</b>.\n\nTest name: <b>{name}</b>?\nTap the button or send another "
+              "name.",
+    },
+    "btn_use_name": {"uz": "✅ «{name}»", "ru": "✅ «{name}»", "en": "✅ «{name}»"},
+    "ask_scope": {
+        "uz": "Bu test kimlar uchun?", "ru": "Для кого этот тест?", "en": "Who is this test for?",
+    },
+    "btn_scope_global": {"uz": "🌍 Global (hamma)", "ru": "🌍 Глобальный (все)", "en": "🌍 Global (everyone)"},
+    "btn_scope_personal": {"uz": "👤 Shaxsiy", "ru": "👤 Личный", "en": "👤 Personal"},
+    "test_saved": {
+        "uz": "✅ «{name}» saqlandi ({n} ta savol).",
+        "ru": "✅ «{name}» сохранён ({n} вопросов).",
+        "en": "✅ «{name}» saved ({n} questions).",
+    },
+    "replace_prompt": {
+        "uz": "🔄 «{name}» uchun yangi faylni yuboring (.docx yoki .txt).",
+        "ru": "🔄 Отправьте новый файл для «{name}» (.docx или .txt).",
+        "en": "🔄 Send the new file for «{name}» (.docx or .txt).",
+    },
+    "replace_confirm": {
+        "uz": "«{name}»: hozir {old} ta savol, yangi faylda {new} ta. Almashtirilsinmi? Natijalar saqlanib qoladi.",
+        "ru": "«{name}»: сейчас {old} вопросов, в новом файле {new}. Заменить? Результаты сохранятся.",
+        "en": "«{name}»: {old} questions now, {new} in the new file. Replace? Past results are kept.",
+    },
+    "btn_replace_yes": {"uz": "✅ Almashtirish", "ru": "✅ Заменить", "en": "✅ Replace"},
+    "test_replaced": {
+        "uz": "✅ «{name}» yangilandi: +{added} yangi, {updated} o'zgargan, {removed} olib tashlangan.",
+        "ru": "✅ «{name}» обновлён: +{added} новых, {updated} изменено, {removed} убрано.",
+        "en": "✅ «{name}» updated: +{added} new, {updated} changed, {removed} removed.",
+    },
+    "rename_prompt": {
+        "uz": "✏️ «{name}» uchun yangi nom yozing:",
+        "ru": "✏️ Отправьте новое название для «{name}»:",
+        "en": "✏️ Send a new name for «{name}»:",
+    },
+    "renamed": {"uz": "✅ Yangi nom: «{name}»", "ru": "✅ Новое название: «{name}»", "en": "✅ New name: «{name}»"},
+    "delete_confirm": {
+        "uz": "🗑 «{name}» o'chirilsinmi? U ulashilgan guruhlardan ham yo'qoladi. Natijalar tarixda qoladi.",
+        "ru": "🗑 Удалить «{name}»? Он исчезнет и из групп, где им поделились. Результаты останутся в истории.",
+        "en": "🗑 Delete «{name}»? It also disappears from groups it's shared with. Past results stay in history.",
+    },
+    "btn_delete_yes": {"uz": "🗑 Ha, o'chirish", "ru": "🗑 Да, удалить", "en": "🗑 Yes, delete"},
+    "deleted": {"uz": "🗑 «{name}» o'chirildi.", "ru": "🗑 «{name}» удалён.", "en": "🗑 «{name}» deleted."},
+    "kind_global": {"uz": "🌍 Global test", "ru": "🌍 Глобальный тест", "en": "🌍 Global test"},
+    "kind_mine": {"uz": "👤 Sizning testingiz", "ru": "👤 Ваш тест", "en": "👤 Your test"},
+    "kind_group": {"uz": "👥 Guruhdan ulashilgan test", "ru": "👥 Тест из группы", "en": "👥 Shared from a group"},
+    "shared_with": {"uz": "Ulashilgan: {groups}", "ru": "Доступен в группах: {groups}", "en": "Shared with: {groups}"},
+    "btn_rename": {"uz": "✏️ Nomi", "ru": "✏️ Название", "en": "✏️ Rename"},
+    "btn_replace": {"uz": "🔄 Faylni almashtirish", "ru": "🔄 Заменить файл", "en": "🔄 Replace file"},
+    "btn_share_group": {"uz": "📤 Guruhga ulashish", "ru": "📤 Поделиться с группой", "en": "📤 Share to a group"},
+    "btn_shares": {"uz": "👥 Ulashilgan guruhlar", "ru": "👥 Где доступен", "en": "👥 Shares"},
+    "btn_delete": {"uz": "🗑 O'chirish", "ru": "🗑 Удалить", "en": "🗑 Delete"},
+    "btn_make_global": {"uz": "🌍 Global qilish", "ru": "🌍 Сделать глобальным", "en": "🌍 Make global"},
+    "btn_make_personal": {"uz": "👤 Shaxsiy qilish", "ru": "👤 Сделать личным", "en": "👤 Make personal"},
+    "shares_list": {
+        "uz": "👥 «{name}» quyidagi guruhlarga ulashilgan. Olib tashlash uchun guruhni bosing:",
+        "ru": "👥 «{name}» доступен в этих группах. Нажмите на группу, чтобы убрать:",
+        "en": "👥 «{name}» is shared with these groups. Tap a group to unshare:",
+    },
+    "shares_none": {
+        "uz": "👥 «{name}» hali hech qaysi guruhga ulashilmagan.",
+        "ru": "👥 «{name}» пока ни с одной группой не делились.",
+        "en": "👥 «{name}» isn't shared with any group yet.",
+    },
+    "made_global": {"uz": "🌍 «{name}» endi global test.", "ru": "🌍 «{name}» теперь глобальный.",
+                    "en": "🌍 «{name}» is now a global test."},
+    "made_personal": {"uz": "👤 «{name}» endi shaxsiy test.", "ru": "👤 «{name}» теперь личный.",
+                      "en": "👤 «{name}» is now a personal test."},
+    "err_name_taken": {
+        "uz": "Bunday nomli test allaqachon bor. Boshqa nom yozing:",
+        "ru": "Тест с таким названием уже есть. Отправьте другое название:",
+        "en": "A test with this name already exists. Send another name:",
+    },
+    "err_bad_name": {
+        "uz": "Nom 1–100 belgidan iborat bo'lishi kerak. Qayta yozing:",
+        "ru": "Название должно быть от 1 до 100 символов. Отправьте ещё раз:",
+        "en": "The name must be 1–100 characters. Send it again:",
+    },
+    "err_too_many_tests": {
+        "uz": "Sizda allaqachon {max} ta test bor. Yangisini qo'shish uchun birortasini o'chiring.",
+        "ru": "У вас уже {max} тестов. Удалите один, чтобы добавить новый.",
+        "en": "You already have {max} tests. Delete one to add a new one.",
+    },
+    "err_test_gone": {
+        "uz": "Bu test topilmadi yoki o'chirilgan.",
+        "ru": "Тест не найден или удалён.",
+        "en": "This test doesn't exist or was deleted.",
+    },
+    "err_upload_expired": {
+        "uz": "Fayl ma'lumotlari eskirdi. Faylni qayta yuboring.",
+        "ru": "Данные файла устарели. Отправьте файл ещё раз.",
+        "en": "That upload expired. Please send the file again.",
+    },
+    "my_id": {"uz": "Sizning Telegram ID: <code>{id}</code>", "ru": "Ваш Telegram ID: <code>{id}</code>",
+              "en": "Your Telegram ID: <code>{id}</code>"},
+    # where a file error was found
+    "where_row": {"uz": "{n}-qator", "ru": "Строка таблицы {n}", "en": "Row {n}"},
+    "where_line": {"uz": "{n}-satr", "ru": "Строка {n}", "en": "Line {n}"},
+    # file errors (codes from bot/testfile.py)
+    "fileerr_no_correct": {"uz": "to'g'ri javob yo'q", "ru": "нет правильного ответа",
+                           "en": "no correct answer"},
+    "fileerr_too_few_options": {"uz": "2 tadan kam javob", "ru": "меньше 2 ответов",
+                                "en": "fewer than 2 answers"},
+    "fileerr_duplicate_question": {"uz": "takroriy savol", "ru": "повторяющийся вопрос",
+                                   "en": "duplicate question"},
+    "fileerr_duplicate_options": {"uz": "ikkita javob bir xil", "ru": "два одинаковых ответа",
+                                  "en": "two answers are the same"},
+    "fileerr_several_correct": {"uz": "bittadan ortiq to'g'ri javob (+)", "ru": "больше одного правильного ответа (+)",
+                                "en": "more than one correct answer (+)"},
+    "fileerr_empty_question": {"uz": "savol matni bo'sh", "ru": "пустой вопрос", "en": "empty question"},
+    "fileerr_empty_option": {"uz": "javob matni bo'sh", "ru": "пустой ответ", "en": "empty answer"},
+    "fileerr_text_before_question": {
+        "uz": "birinchi savoldan oldin matn bor (savol «?» bilan boshlanishi kerak)",
+        "ru": "текст перед первым вопросом (вопрос должен начинаться с «?»)",
+        "en": "text before the first question (a question must start with «?»)",
+    },
+    "fileerr_no_table": {"uz": "faylda jadval yo'q", "ru": "в файле нет таблицы", "en": "the file has no table"},
+    "fileerr_no_questions": {"uz": "savollar topilmadi", "ru": "вопросы не найдены", "en": "no questions found"},
+    "fileerr_too_few_questions": {"uz": "faqat {n} ta savol (kamida {min} ta kerak)",
+                                  "ru": "только {n} вопросов (нужно минимум {min})",
+                                  "en": "only {n} questions (at least {min} needed)"},
+    "fileerr_too_many_questions": {"uz": "{n} ta savol (ko'pi bilan {max} ta)",
+                                   "ru": "{n} вопросов (максимум {max})",
+                                   "en": "{n} questions (at most {max})"},
+    "fileerr_too_many_options": {"uz": "javoblar juda ko'p (ko'pi bilan {max} ta)",
+                                 "ru": "слишком много ответов (максимум {max})",
+                                 "en": "too many answers (at most {max})"},
+    "fileerr_question_too_long": {"uz": "savol juda uzun (ko'pi bilan {max} belgi)",
+                                  "ru": "вопрос слишком длинный (максимум {max} символов)",
+                                  "en": "question too long (at most {max} characters)"},
+    "fileerr_option_too_long": {"uz": "javob juda uzun (ko'pi bilan {max} belgi)",
+                                "ru": "ответ слишком длинный (максимум {max} символов)",
+                                "en": "answer too long (at most {max} characters)"},
+    "fileerr_unsupported_type": {"uz": "faqat .docx yoki .txt fayl qabul qilinadi",
+                                 "ru": "принимаются только файлы .docx или .txt",
+                                 "en": "only .docx or .txt files are accepted"},
+    "fileerr_file_too_big": {"uz": "fayl juda katta (ko'pi bilan {max_mb} MB)",
+                             "ru": "файл слишком большой (максимум {max_mb} МБ)",
+                             "en": "file too big (at most {max_mb} MB)"},
+    "fileerr_unreadable": {"uz": "faylni o'qib bo'lmadi (buzilgan yoki haqiqiy .docx emas)",
+                           "ru": "файл не читается (повреждён или это не настоящий .docx)",
+                           "en": "the file can't be read (damaged, or not a real .docx)"},
+    # groups
+    "grp_addtest_choose": {
+        "uz": "{name}, bu guruhga qaysi testingizni ulashasiz?",
+        "ru": "{name}, каким тестом поделиться с этой группой?",
+        "en": "{name}, which of your tests should this group get?",
+    },
+    "grp_addtest_none": {
+        "uz": "{name}, sizda hali shaxsiy test yo'q. Bot bilan shaxsiy chatda «➕ Test qo'shish» orqali yarating.",
+        "ru": "{name}, у вас пока нет своих тестов. Создайте тест в личном чате с ботом: «➕ Добавить тест».",
+        "en": "{name}, you have no tests of your own yet. Create one in a private chat with the bot: «➕ Add a test».",
+    },
+    "grp_shared": {
+        "uz": "✅ «{test}» endi bu guruhda: bellashuvlarda va a'zolarning shaxsiy mashqlarida foydalanish mumkin.",
+        "ru": "✅ «{test}» теперь доступен в этой группе: для батлов и личной практики участников.",
+        "en": "✅ «{test}» is now available in this group: for battles and members' own practice.",
+    },
+    "grp_already_shared": {
+        "uz": "«{test}» bu guruhga allaqachon ulashilgan.",
+        "ru": "«{test}» уже доступен в этой группе.",
+        "en": "«{test}» is already shared with this group.",
+    },
+    "grp_removetest_choose": {
+        "uz": "Qaysi testni bu guruhdan olib tashlaysiz?",
+        "ru": "Какой тест убрать из этой группы?",
+        "en": "Which test should be removed from this group?",
+    },
+    "grp_removetest_none": {
+        "uz": "Bu guruhga hech qanday shaxsiy test ulashilmagan.",
+        "ru": "С этой группой не делились личными тестами.",
+        "en": "No personal tests are shared with this group.",
+    },
+    "grp_unshared": {
+        "uz": "«{test}» bu guruhdan olib tashlandi.",
+        "ru": "«{test}» убран из этой группы.",
+        "en": "«{test}» was removed from this group.",
+    },
+    "toast_not_owner_or_admin": {
+        "uz": "Buni faqat test muallifi yoki guruh admini qila oladi.",
+        "ru": "Это может сделать только автор теста или админ группы.",
+        "en": "Only the test's owner or a group admin can do this.",
+    },
+    "toast_only_owner": {
+        "uz": "Buni faqat test muallifi qila oladi.",
+        "ru": "Это может сделать только автор теста.",
+        "en": "Only the test's owner can do this.",
+    },
+})
+
+GROUP_COMMAND_DESCRIPTIONS_EXTRA = {
+    "addtest": {"uz": "Testimni ulashish", "ru": "Поделиться тестом", "en": "Share my test"},
+    "removetest": {"uz": "Testni olib tashlash", "ru": "Убрать тест", "en": "Remove a test"},
+}
+COMMAND_DESCRIPTIONS_EXTRA = {
+    "template": {"uz": "Test shabloni", "ru": "Шаблон теста", "en": "Test template"},
+}
+
 GROUP_COMMAND_DESCRIPTIONS = {
     "battle": {"uz": "Bellashuv boshlash", "ru": "Начать батл", "en": "Start a battle"},
     "battle_stop": {"uz": "Bellashuvni bekor qilish", "ru": "Отменить батл", "en": "Cancel the battle"},
     "language": {"uz": "Guruh tili", "ru": "Язык группы", "en": "Group language"},
     "help": {"uz": "Yordam", "ru": "Помощь", "en": "Help"},
+    **GROUP_COMMAND_DESCRIPTIONS_EXTRA,
 }
 
 COMMAND_DESCRIPTIONS = {
@@ -486,6 +734,7 @@ COMMAND_DESCRIPTIONS = {
     "results": {"uz": "Natijalarim", "ru": "Мои результаты", "en": "My results"},
     "language": {"uz": "Tilni o'zgartirish", "ru": "Сменить язык", "en": "Change language"},
     "help": {"uz": "Yordam", "ru": "Помощь", "en": "Help"},
+    **COMMAND_DESCRIPTIONS_EXTRA,
 }
 
 

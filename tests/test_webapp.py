@@ -22,9 +22,14 @@ def init_data(user_id=42, first_name="Ali", auth_date=None, token=TOKEN):
     return sign_init_data(fields, token)
 
 
-def make_client(sessionmaker, **settings_overrides):
+def make_client(sessionmaker, members: dict[int, set[int]] | None = None, **settings_overrides):
+    """`members`: fake Telegram group membership {chat_id: {user ids}} for tests shared with groups."""
     settings = Settings(bot_token=TOKEN, database_url="", exam_question_count=25, **settings_overrides)
-    app = create_app(settings, sessionmaker)
+
+    async def is_member(chat_id: int, user_id: int) -> bool:
+        return user_id in (members or {}).get(chat_id, set())
+
+    app = create_app(settings, sessionmaker, is_member=is_member)
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
@@ -212,3 +217,36 @@ async def test_practice_in_order_api(seeded):
         assert random_state["start_number"] is None and random_state["question"]["number"] is None
         results = (await c.get("/api/results", headers=h)).json()
         assert [r["start_number"] for r in results[:2]] == [total, 41]
+
+
+async def test_personal_and_group_tests_in_the_api(seeded):
+    """Kinds in /api/themes, and access rules on quiz + leaderboard."""
+    from bot import battle as bt
+    from bot import usertests as ut
+    from bot.testfile import ParsedQuestion
+
+    questions = [ParsedQuestion(f"Shaxsiy savol {i}?", [f"ha {i}", f"yo'q {i}"], i) for i in range(1, 6)]
+    async with make_client(seeded, members={-500: {43}}) as c:
+        ali = await register(c, seeded)                                    # user 42
+        bob = await register(c, seeded, user_id=43, name="Bob Jones", group="G2")
+        carl = await register(c, seeded, user_id=44, name="Carl Gray", group="G3")
+        async with seeded() as db:
+            await bt.get_or_create_group(db, -500, "Study group")
+            private = await ut.create_test(db, 42, "Ali private", questions, "a.txt")
+            shared = await ut.create_test(db, 42, "Ali shared", questions, "b.txt")
+            await ut.share(db, shared, -500, 42)
+
+        def kinds(items):
+            return {t["name"]: t["kind"] for t in items if t["kind"] != "global"}
+
+        assert kinds((await c.get("/api/themes", headers=ali)).json()) == {"Ali private": "mine", "Ali shared": "mine"}
+        assert kinds((await c.get("/api/themes", headers=bob)).json()) == {"Ali shared": "group"}   # in the group
+        assert kinds((await c.get("/api/themes", headers=carl)).json()) == {}                      # not in it
+
+        start = {"mode": "practice", "count": 3}
+        assert (await c.post("/api/quiz", json={**start, "theme_id": shared.id}, headers=bob)).status_code == 200
+        for who, theme_id in ((bob, private.id), (carl, shared.id)):
+            r = await c.post("/api/quiz", json={**start, "theme_id": theme_id}, headers=who)
+            assert r.status_code == 404 and r.json()["detail"] == "theme_not_found"
+            assert (await c.get(f"/api/leaderboard/{theme_id}", headers=who)).status_code == 404
+        assert (await c.get(f"/api/leaderboard/{shared.id}", headers=bob)).status_code == 200
